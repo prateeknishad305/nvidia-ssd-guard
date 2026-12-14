@@ -26,7 +26,7 @@ function ConvertTo-NvidiaDisplayVersion {
         throw "Unrecognized Windows driver version: $WindowsVersion"
     }
 
-    $digits = ([uint32]$parts[-1]).ToString('D5')
+    $digits = (50000 + [uint32]$parts[-1]).ToString('D5')
     return $digits.Substring(0, $digits.Length - 2) + '.' + $digits.Substring($digits.Length - 2)
 }
 
