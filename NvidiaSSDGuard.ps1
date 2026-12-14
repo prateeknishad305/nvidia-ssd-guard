@@ -37,10 +37,40 @@ function Get-NVIDIADriverVersion {
     return "Unknown"
 }
 
+function Get-NVIDIABranch {
+    # Convert Windows driver version to NVIDIA branch (R###)
+    # Mapping: 31.0.15.xxxx=R535, 31.0.16.xxxx=R537, 32.0.21.xxxx=R565, etc.
+    $version = Get-NVIDIADriverVersion
+    if ($version -eq "Unknown") { return "Unknown" }
+    
+    $parts = $version -split '\.'
+    if ($parts.Count -lt 3) { return "Unknown" }
+    
+    $major = [int]$parts[0]
+    $minor = [int]$parts[1]
+    $build = [int]$parts[2]
+    
+    # R620 branch maps to Windows version 32.0.22000.xxxx (approximate)
+    # For safety, check if it's R620 or higher
+    if ($major -ge 32 -and $minor -ge 22) { return "R620+" }
+    if ($major -eq 32 -and $minor -eq 21) { return "R565" }
+    if ($major -eq 31 -and $minor -eq 15) { return "R535" }
+    
+    return "R$($major)$($minor)"
+}
+
 function Is-DriverAffected {
     $currentVersion = Get-NVIDIADriverVersion
-    Write-Host "Installed NVIDIA driver version: $currentVersion" -ForegroundColor Cyan
+    $branch = Get-NVIDIABranch
+    Write-Host "Installed NVIDIA driver: $currentVersion ($branch)" -ForegroundColor Cyan
     
+    # Check if R620 branch (affected by SSD write bug)
+    if ($branch -eq "R620+") {
+        Write-Host "Note: R620 branch includes affected 621.14/621.24 versions." -ForegroundColor Yellow
+        return $true
+    }
+    
+    # Also check exact marketing versions if available
     foreach ($affected in $AffectedDriverVersions) {
         if ($currentVersion -eq $affected) {
             return $true
