@@ -97,6 +97,74 @@ Type uppercase `YES` only after reading the prompt. The tool stops the display c
 
 For a detailed walkthrough, see [the usage guide](docs/USAGE.md).
 
+## Permanent Fix Strategy (Vendor Update)
+
+A **permanent fix** means applying a vendor-signed driver that no longer exhibits the abnormal write rate, then verifying that the rate stays normal after reboot and normal use. This is **not** a source-code patch; it is a driver-level remediation.
+
+### Step-by-step
+
+1. **Download the hotfix**  
+   Get **GeForce Hotfix 621.35** (or a newer verified driver) from NVIDIA’s official site:  
+   <https://nvidia.custhelp.com/app/answers/detail/a_id/5940>
+
+2. **Clean install**  
+   Run the installer, choose **Custom (Advanced)**, and tick **Perform a clean installation**. Reboot when prompted.
+
+3. **Re-measure idle writes**  
+   After reboot, run:
+   ```powershell
+   .\NvidiaSSDGuard.ps1 -Mode Measure -DurationSeconds 60
+   ```
+   Also open Resource Monitor (`resmon`) → **Disk** → select `NVDisplay.Container.exe` and confirm that `nvlog.nvlgstg` is no longer being hammered.
+
+4. **If writes are still abnormal**  
+   Perform a **clean rollback to 621.01**:
+   - Download 621.01 from [NVIDIA Advanced Driver Search](https://www.nvidia.com/en-us/drivers/advanced-search/).
+   - Choose **Custom → Perform a clean installation**.
+   - Reboot, then **hold further driver updates** until a newer build is verified on your PC.
+   - Re-measure to confirm the rate stays low.
+
+5. **Verify persistence**  
+   Repeat the measurement after several minutes of idle time and after a second reboot. A permanent fix means the abnormal rate **does not return**.
+
+> **Note:** Simply deleting `nvlog.nvlgstg` is **not** a permanent fix; the file is recreated within minutes. The permanent fix is the driver change (hotfix or rollback) that stops the excessive writes.
+
+## Simulation Harness
+
+The repository now includes `Simulate-NvidiaSsdBug.ps1`, a **simulation-only** harness that models `NVDisplay.Container.exe` write behavior for any driver version. It does **not** touch real hardware; all large write volumes are modeled in memory and only a tiny temporary log is created (and deleted) during the run.
+
+### Usage
+
+```powershell
+# Simulate the 621.35 hotfix (baseline)
+.\Simulate-NvidiaSsdBug.ps1 -DriverVersion 621.35 -DurationSeconds 5
+
+# Simulate the 621.01 rollback (baseline)
+.\Simulate-NvidiaSsdBug.ps1 -DriverVersion 621.01 -DurationSeconds 5
+
+# Simulate an affected driver (high write rate)
+.\Simulate-NvidiaSsdBug.ps1 -DriverVersion 621.14 -DurationSeconds 5 -WriteMBps 5
+
+# Custom rate (e.g., 2.5 MB/s) for any version
+.\Simulate-NvidiaSsdBug.ps1 -DriverVersion 621.24 -DurationSeconds 10 -WriteMBps 2.5
+```
+
+### What the harness shows
+
+- `ModeledAverageMBps` – average simulated write rate.
+- `SimulatedTotalMB` – total simulated megabytes written.
+- `SimulatedLogSizeMB` – logical log size after truncation/recreation.
+- `FileRecreatedCount` – how many times the log was recreated (recreation alone is **not** a bug).
+- `ExcessiveIdleWrites` – `True` when the simulated rate exceeds 1 MB/s (heuristic).
+- `PhysicalBytesWrittenToTempLog` – actual bytes written to the temporary log (tiny).
+- `TempFileDeleted` – confirms the temporary file was removed.
+
+### Interpretation
+
+- **Baseline** (e.g., 621.35 or 621.01) shows low MB/s and `ExcessiveIdleWrites = False`.
+- **Affected** (e.g., 621.14 with 5 MB/s) shows high MB/s and `ExcessiveIdleWrites = True`.
+- The harness demonstrates that **file recreation ≠ bug**; only sustained high MB/s indicates the issue.
+
 ## Command reference
 
 | Command | Changes the system? | Purpose |
@@ -132,6 +200,7 @@ The unit tests cover Windows-to-NVIDIA version conversion and log-state handling
 
 ```text
 NvidiaSSDGuard.ps1                 Main diagnostic/mitigation script
+Simulate-NvidiaSsdBug.ps1         Simulation-only harness (no real GPU/SSD writes)
 tests/NvidiaSSDGuard.Tests.ps1     Non-destructive unit tests
 docs/USAGE.md                     Detailed usage and recovery guide
 LICENSE                           MIT license for original project files
